@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ビンゴ抽選</title>
+<meta name="description" content="シャカシャカ音付きのビンゴ抽選ページ。1〜75の数字を重複なく抽選します。">
+<style>
+  :root{
+    --bg:#fff6e5;
+    --ink:#2b2118;
+    --muted:#7a6a58;
+    --red:#d93a2b;
+    --red-dark:#b02a1e;
+    --paper:#fffdf7;
+    --line:#ead9bd;
+    --b:#d93a2b; --i:#e07b00; --n:#0e7c7b; --g:#3a7d2c; --o:#274c9a;
+    --radius:20px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    min-height:100dvh;
+    padding:20px 16px 40px;
+  }
+  .wrap{max-width:880px;margin:0 auto}
+  header{
+    display:flex;align-items:center;justify-content:space-between;
+    gap:12px;flex-wrap:wrap;margin-bottom:8px;
+  }
+  h1{font-size:clamp(28px,6vw,44px);margin:0;letter-spacing:.06em}
+  h1 .dot{color:var(--red)}
+  .tools{display:flex;gap:8px;flex-wrap:wrap}
+  .tool-btn{
+    font:inherit;font-size:14px;font-weight:700;
+    background:var(--paper);color:var(--ink);
+    border:2px solid var(--line);border-radius:999px;
+    padding:8px 16px;cursor:pointer;min-height:44px;
+  }
+  .tool-btn:hover{border-color:var(--red);color:var(--red)}
+  .stage{
+    display:flex;flex-direction:column;align-items:center;
+    padding:18px 0 6px;
+  }
+  .ball{
+    width:min(300px,72vw);aspect-ratio:1;border-radius:50%;
+    background:var(--paper);
+    border:10px solid var(--red);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    box-shadow:0 14px 0 rgba(43,33,24,.08);
+    transition:border-color .2s;
+    user-select:none;
+  }
+  .ball .letter{
+    font-size:clamp(30px,8vw,46px);font-weight:900;line-height:1;
+    color:var(--red);letter-spacing:.1em;min-height:1em;
+  }
+  .ball .number{
+    font-size:clamp(84px,24vw,150px);font-weight:900;line-height:1.05;
+    font-variant-numeric:tabular-nums;
+  }
+  .ball.idle .number{font-size:clamp(34px,9vw,52px);color:var(--muted)}
+  .ball.shaking{animation:shake .09s linear infinite}
+  .ball.pop{animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+  @keyframes shake{
+    0%{transform:translate(0,0) rotate(0deg)}
+    25%{transform:translate(-7px,3px) rotate(-2.5deg)}
+    50%{transform:translate(6px,-4px) rotate(2deg)}
+    75%{transform:translate(-4px,-3px) rotate(-1.5deg)}
+    100%{transform:translate(5px,4px) rotate(2.5deg)}
+  }
+  @keyframes pop{
+    0%{transform:scale(.82)}
+    60%{transform:scale(1.07)}
+    100%{transform:scale(1)}
+  }
+  .status{
+    margin:18px 0 4px;font-size:17px;font-weight:700;color:var(--muted);
+    min-height:1.5em;text-align:center;
+  }
+  .draw-btn{
+    font:inherit;
+    font-size:clamp(24px,6vw,34px);font-weight:900;letter-spacing:.08em;
+    background:var(--red);color:#fff;border:none;border-radius:999px;
+    padding:18px 64px;cursor:pointer;min-height:72px;
+    box-shadow:0 7px 0 var(--red-dark);
+    transition:transform .06s,box-shadow .06s,opacity .2s;
+  }
+  .draw-btn:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 9px 0 var(--red-dark)}
+  .draw-btn:active:not(:disabled){transform:translateY(5px);box-shadow:0 2px 0 var(--red-dark)}
+  .draw-btn:disabled{opacity:.45;cursor:default}
+  .recent{
+    margin-top:22px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+    justify-content:center;min-height:44px;
+  }
+  .recent .label{font-size:14px;font-weight:700;color:var(--muted)}
+  .chip{
+    width:44px;height:44px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--paper);border:3px solid var(--line);
+    font-weight:900;font-size:17px;font-variant-numeric:tabular-nums;
+  }
+  .chip.latest{border-color:var(--red);color:var(--red);transform:scale(1.12)}
+  .board{
+    margin-top:26px;background:var(--paper);
+    border:2px solid var(--line);border-radius:var(--radius);
+    padding:18px;
+  }
+  .board h2{margin:0 0 12px;font-size:18px}
+  .grid{
+    display:grid;grid-template-columns:repeat(15,1fr);gap:6px;
+  }
+  .cell{
+    aspect-ratio:1;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700;font-size:clamp(11px,2.6vw,17px);
+    font-variant-numeric:tabular-nums;
+    color:#c9b896;background:#fbf3df;
+  }
+  .cell.hit{color:#fff}
+  .cell.hit[data-letter="B"]{background:var(--b)}
+  .cell.hit[data-letter="I"]{background:var(--i)}
+  .cell.hit[data-letter="N"]{background:var(--n)}
+  .cell.hit[data-letter="G"]{background:var(--g)}
+  .cell.hit[data-letter="O"]{background:var(--o)}
+  .cell.latest{outline:3px solid var(--ink);outline-offset:2px}
+  footer{
+    margin-top:20px;text-align:center;color:var(--muted);font-size:13px;
+  }
+  @media (max-width:560px){
+    .grid{grid-template-columns:repeat(10,1fr)}
+    .draw-btn{padding:16px 48px;width:100%}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .ball.shaking,.ball.pop{animation:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ビンゴ抽選<span class="dot">●</span></h1>
+    <div class="tools">
+      <button class="tool-btn" id="soundBtn" type="button" aria-pressed="true">音：ON</button>
+      <button class="tool-btn" id="fullscreenBtn" type="button">全画面</button>
+      <button class="tool-btn" id="resetBtn" type="button">リセット</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="ball idle" id="ball" aria-live="polite">
+      <div class="letter" id="ballLetter"></div>
+      <div class="number" id="ballNumber">READY</div>
+    </div>
+    <p class="status" id="status">ボタンを押すと抽選が始まります（残り75個）</p>
+    <button class="draw-btn" id="drawBtn" type="button">抽選する</button>
+    <div class="recent" id="recent" aria-label="直近に出た数字"></div>
+  </main>
+
+  <section class="board">
+    <h2>出た数字</h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <footer>1〜75の数字を、重複なく1つずつ抽選します。スペースキーでも抽選できます。</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var MAX = 75;
+  var STORAGE_KEY = "bingo-drawn-v1";
+  var LETTERS = ["B","I","N","G","O"];
+  var COLORS = {B:"#d93a2b",I:"#e07b00",N:"#0e7c7b",G:"#3a7d2c",O:"#274c9a"};
+
+  var ball = document.getElementById("ball");
+  var ballLetter = document.getElementById("ballLetter");
+  var ballNumber = document.getElementById("ballNumber");
+  var statusEl = document.getElementById("status");
+  var drawBtn = document.getElementById("drawBtn");
+  var recentEl = document.getElementById("recent");
+  var gridEl = document.getElementById("grid");
+  var soundBtn = document.getElementById("soundBtn");
+  var resetBtn = document.getElementById("resetBtn");
+  var fullscreenBtn = document.getElementById("fullscreenBtn");
+
+  var drawn = load();
+  var drawing = false;
+  var soundOn = true;
+  var audioCtx = null;
+
+  function letterOf(n){ return LETTERS[Math.floor((n - 1) / 15)]; }
+
+  function load(){
+    try{
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return [];
+      var arr = JSON.parse(raw);
+      if(!Array.isArray(arr)) return [];
+      var seen = {}, out = [];
+      arr.forEach(function(n){
+        if(Number.isInteger(n) && n >= 1 && n <= MAX && !seen[n]){
+          seen[n] = true; out.push(n);
+        }
+      });
+      return out;
+    }catch(e){ return []; }
+  }
+  function save(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(drawn)); }catch(e){}
+  }
+
+  // ---- 音（シャカシャカ） ----
+  function ensureAudio(){
+    if(!audioCtx){
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if(AC) audioCtx = new AC();
+    }
+    if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  function noiseBuffer(ctx){
+    var len = ctx.sampleRate * 0.5;
+    var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = buf.getChannelData(0);
+    for(var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+  // ボールが転がる「シャカッ」という短いノイズを1回鳴らす
+  function rattleOnce(ctx, buf, when, strength){
+    var src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.9 + Math.random() * 0.5;
+    var filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 2600 + Math.random() * 2200;
+    filter.Q.value = 0.9;
+    var gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, when);
+    gain.gain.linearRampToValueAtTime(strength, when + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.09);
+    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.start(when, Math.random() * 0.3, 0.12);
+  }
+  function playShaka(durationMs){
+    if(!soundOn) return;
+    var ctx = ensureAudio();
+    if(!ctx) return;
+    var buf = noiseBuffer(ctx);
+    var start = ctx.currentTime + 0.02;
+    var total = durationMs / 1000;
+    var t = 0;
+    while(t < total){
+      // だんだん間隔が開いて、最後に止まる感じ
+      var progress = t / total;
+      rattleOnce(ctx, buf, start + t, 0.16 + Math.random() * 0.14);
+      if(Math.random() < 0.6){
+        rattleOnce(ctx, buf, start + t + 0.03 + Math.random() * 0.03, 0.08 + Math.random() * 0.08);
+      }
+      t += 0.055 + progress * 0.11 + Math.random() * 0.03;
+    }
+  }
+  function playReveal(){
+    if(!soundOn) return;
+    var ctx = ensureAudio();
+    if(!ctx) return;
+    var start = ctx.currentTime;
+    // コロッと出てくる音 + 小さなファンファーレ
+    var buf = noiseBuffer(ctx);
+    rattleOnce(ctx, buf, start, 0.22);
+    [659.25, 880].forEach(function(freq, idx){
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freq;
+      var at = start + 0.05 + idx * 0.13;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(0.18, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.42);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.45);
+    });
+  }
+
+  // ---- 表示 ----
+  function buildGrid(){
+    gridEl.innerHTML = "";
+    for(var n = 1; n <= MAX; n++){
+      var cell = document.createElement("div");
+      cell.className = "cell";
+      cell.id = "cell-" + n;
+      cell.dataset.letter = letterOf(n);
+      cell.textContent = n;
+      gridEl.appendChild(cell);
+    }
+  }
+  function render(){
+    var latest = drawn.length ? drawn[drawn.length - 1] : null;
+    for(var n = 1; n <= MAX; n++){
+      var cell = document.getElementById("cell-" + n);
+      cell.classList.toggle("hit", drawn.indexOf(n) !== -1);
+      cell.classList.toggle("latest", n === latest);
+    }
+    recentEl.innerHTML = "";
+    if(drawn.length){
+      var label = document.createElement("span");
+      label.className = "label";
+      label.textContent = "直近：";
+      recentEl.appendChild(label);
+      drawn.slice(-8).forEach(function(n, idx, arr){
+        var chip = document.createElement("span");
+        chip.className = "chip" + (idx === arr.length - 1 ? " latest" : "");
+        chip.textContent = n;
+        chip.title = letterOf(n) + "の" + n;
+        recentEl.appendChild(chip);
+      });
+    }
+    if(!drawing){
+      if(drawn.length >= MAX){
+        statusEl.textContent = "全部出ました！おつかれさまでした（75個）";
+        drawBtn.disabled = true;
+        drawBtn.textContent = "終了";
+      }else{
+        statusEl.textContent = drawn.length
+          ? "出た数字 " + drawn.length + "個 ／ 残り" + (MAX - drawn.length) + "個"
+          : "ボタンを押すと抽選が始まります（残り75個）";
+        drawBtn.disabled = false;
+        drawBtn.textContent = "抽選する";
+      }
+    }
+  }
+  function showBall(n){
+    var letter = letterOf(n);
+    ball.classList.remove("idle");
+    ball.style.borderColor = COLORS[letter];
+    ballLetter.textContent = letter;
+    ballLetter.style.color = COLORS[letter];
+    ballNumber.textContent = n;
+  }
+  function showReady(){
+    ball.classList.add("idle");
+    ball.style.borderColor = "";
+    ballLetter.textContent = "";
+    ballNumber.textContent = "READY";
+  }
+
+  // ---- 抽選 ----
+  function draw(){
+    if(drawing || drawn.length >= MAX) return;
+    ensureAudio();
+    drawing = true;
+    drawBtn.disabled = true;
+    drawBtn.textContent = "抽選中…";
+    statusEl.textContent = "シャカシャカシャカ…";
+
+    var remaining = [];
+    for(var n = 1; n <= MAX; n++){
+      if(drawn.indexOf(n) === -1) remaining.push(n);
+    }
+    var picked = remaining[Math.floor(Math.random() * remaining.length)];
+
+    ball.classList.remove("pop");
+    ball.classList.add("shaking");
+    var shuffle = setInterval(function(){
+      showBall(remaining[Math.floor(Math.random() * remaining.length)]);
+    }, 70);
+    playShaka(1300);
+
+    setTimeout(function(){
+      clearInterval(shuffle);
+      ball.classList.remove("shaking");
+      drawn.push(picked);
+      save();
+      showBall(picked);
+      ball.classList.remove("pop");
+      void ball.offsetWidth; // アニメーション再実行のため
+      ball.classList.add("pop");
+      playReveal();
+      drawing = false;
+      render();
+      statusEl.textContent = letterOf(picked) + "の" + picked + "！（出た数字 " +
+        drawn.length + "個 ／ 残り" + (MAX - drawn.length) + "個）";
+    }, 1400);
+  }
+
+  drawBtn.addEventListener("click", draw);
+  document.addEventListener("keydown", function(e){
+    if(e.code === "Space" && !e.repeat){
+      e.preventDefault();
+      draw();
+    }
+  });
+  soundBtn.addEventListener("click", function(){
+    soundOn = !soundOn;
+    soundBtn.textContent = soundOn ? "音：ON" : "音：OFF";
+    soundBtn.setAttribute("aria-pressed", String(soundOn));
+    if(soundOn) ensureAudio();
+  });
+  resetBtn.addEventListener("click", function(){
+    if(drawing) return;
+    if(drawn.length && !window.confirm("出た数字を全部消して、最初からにしますか？")) return;
+    drawn = [];
+    save();
+    showReady();
+    render();
+  });
+  fullscreenBtn.addEventListener("click", function(){
+    if(document.fullscreenElement){
+      document.exitFullscreen();
+    }else if(document.documentElement.requestFullscreen){
+      document.documentElement.requestFullscreen();
+    }
+  });
+
+  buildGrid();
+  if(drawn.length) showBall(drawn[drawn.length - 1]);
+  render();
+})();
+</script>
+</body>
+</html>
