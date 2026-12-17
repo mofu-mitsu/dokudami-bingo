@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ビンゴ抽選</title>
-<meta name="description" content="シャカシャカ音付きのビンゴ抽選ページ。1〜75の数字を重複なく抽選します。">
+<meta name="description" content="シャカシャカ音付きのビンゴ抽選ページ。数字の上限を設定して、重複なく抽選します。">
 <style>
   :root{
     --bg:#fff6e5;
@@ -111,7 +111,7 @@
   }
   .board h2{margin:0 0 12px;font-size:18px}
   .grid{
-    display:grid;grid-template-columns:repeat(15,1fr);gap:6px;
+    display:grid;grid-template-columns:repeat(var(--cols,15),1fr);gap:6px;
   }
   .cell{
     aspect-ratio:1;border-radius:50%;
@@ -127,6 +127,20 @@
   .cell.hit[data-letter="G"]{background:var(--g)}
   .cell.hit[data-letter="O"]{background:var(--o)}
   .cell.latest{outline:3px solid var(--ink);outline-offset:2px}
+  .settings{
+    display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+    margin:14px 0 2px;font-weight:700;
+  }
+  .settings input{
+    font:inherit;font-weight:900;text-align:center;width:96px;min-height:48px;
+    border:2px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);
+    font-variant-numeric:tabular-nums;
+  }
+  .settings .apply-btn{
+    font:inherit;font-weight:900;min-height:48px;padding:8px 22px;cursor:pointer;
+    border:none;border-radius:999px;background:var(--ink);color:#fff;
+  }
+  .settings .note{font-size:13px;color:var(--muted);font-weight:700}
   footer{
     margin-top:20px;text-align:center;color:var(--muted);font-size:13px;
   }
@@ -150,12 +164,25 @@
     </div>
   </header>
 
+  <div class="settings">
+    <label for="maxInput">数字は 1 〜</label>
+    <input id="maxInput" type="number" min="5" max="999" step="1" value="75" list="maxPresets" inputmode="numeric">
+    <datalist id="maxPresets">
+      <option value="30"></option><option value="50"></option><option value="75"></option>
+      <option value="90"></option><option value="100"></option><option value="120"></option>
+      <option value="150"></option><option value="200"></option>
+    </datalist>
+    <span>まで</span>
+    <button class="apply-btn" id="maxApplyBtn" type="button">設定する</button>
+    <span class="note">最初に上限を選んでね（変更するとリセットされます）</span>
+  </div>
+
   <main class="stage">
     <div class="ball idle" id="ball" aria-live="polite">
       <div class="letter" id="ballLetter"></div>
       <div class="number" id="ballNumber">READY</div>
     </div>
-    <p class="status" id="status">ボタンを押すと抽選が始まります（残り75個）</p>
+    <p class="status" id="status">ボタンを押すと抽選が始まります</p>
     <button class="draw-btn" id="drawBtn" type="button">抽選する</button>
     <div class="recent" id="recent" aria-label="直近に出た数字"></div>
   </main>
@@ -165,14 +192,14 @@
     <div class="grid" id="grid"></div>
   </section>
 
-  <footer>1〜75の数字を、重複なく1つずつ抽選します。スペースキーでも抽選できます。</footer>
+  <footer>設定した上限までの数字を、重複なく1つずつ抽選します。スペースキーでも抽選できます。</footer>
 </div>
 
 <script>
 (function(){
   "use strict";
-  var MAX = 75;
-  var STORAGE_KEY = "bingo-drawn-v1";
+  var STORAGE_KEY = "bingo-state-v2";
+  var OLD_STORAGE_KEY = "bingo-drawn-v1";
   var LETTERS = ["B","I","N","G","O"];
   var COLORS = {B:"#d93a2b",I:"#e07b00",N:"#0e7c7b",G:"#3a7d2c",O:"#274c9a"};
 
@@ -186,31 +213,47 @@
   var soundBtn = document.getElementById("soundBtn");
   var resetBtn = document.getElementById("resetBtn");
   var fullscreenBtn = document.getElementById("fullscreenBtn");
+  var maxInput = document.getElementById("maxInput");
+  var maxApplyBtn = document.getElementById("maxApplyBtn");
 
-  var drawn = load();
+  var state = load();
+  var max = state.max;
+  var drawn = state.drawn;
   var drawing = false;
   var soundOn = true;
   var audioCtx = null;
 
-  function letterOf(n){ return LETTERS[Math.floor((n - 1) / 15)]; }
+  function letterOf(n){
+    // 上限を5等分して B/I/N/G/O に対応させる（75なら通常の15刻み）
+    var band = Math.floor((n - 1) / (max / 5));
+    return LETTERS[Math.min(4, Math.max(0, band))];
+  }
 
   function load(){
     try{
       var raw = localStorage.getItem(STORAGE_KEY);
-      if(!raw) return [];
-      var arr = JSON.parse(raw);
-      if(!Array.isArray(arr)) return [];
-      var seen = {}, out = [];
-      arr.forEach(function(n){
-        if(Number.isInteger(n) && n >= 1 && n <= MAX && !seen[n]){
-          seen[n] = true; out.push(n);
-        }
-      });
-      return out;
-    }catch(e){ return []; }
+      if(raw){
+        var obj = JSON.parse(raw);
+        var m = Number.isInteger(obj.max) && obj.max >= 5 && obj.max <= 999 ? obj.max : 75;
+        return {max: m, drawn: cleanDrawn(obj.drawn, m)};
+      }
+      var old = localStorage.getItem(OLD_STORAGE_KEY);
+      if(old) return {max: 75, drawn: cleanDrawn(JSON.parse(old), 75)};
+    }catch(e){}
+    return {max: 75, drawn: []};
+  }
+  function cleanDrawn(arr, m){
+    if(!Array.isArray(arr)) return [];
+    var seen = {}, out = [];
+    arr.forEach(function(n){
+      if(Number.isInteger(n) && n >= 1 && n <= m && !seen[n]){
+        seen[n] = true; out.push(n);
+      }
+    });
+    return out;
   }
   function save(){
-    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(drawn)); }catch(e){}
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({max: max, drawn: drawn})); }catch(e){}
   }
 
   // ---- 音（シャカシャカ） ----
@@ -289,7 +332,9 @@
   // ---- 表示 ----
   function buildGrid(){
     gridEl.innerHTML = "";
-    for(var n = 1; n <= MAX; n++){
+    var cols = max <= 50 ? 10 : max <= 75 ? 15 : max <= 100 ? 10 : max <= 144 ? 12 : 15;
+    gridEl.style.setProperty("--cols", cols);
+    for(var n = 1; n <= max; n++){
       var cell = document.createElement("div");
       cell.className = "cell";
       cell.id = "cell-" + n;
@@ -300,7 +345,7 @@
   }
   function render(){
     var latest = drawn.length ? drawn[drawn.length - 1] : null;
-    for(var n = 1; n <= MAX; n++){
+    for(var n = 1; n <= max; n++){
       var cell = document.getElementById("cell-" + n);
       cell.classList.toggle("hit", drawn.indexOf(n) !== -1);
       cell.classList.toggle("latest", n === latest);
@@ -320,14 +365,14 @@
       });
     }
     if(!drawing){
-      if(drawn.length >= MAX){
-        statusEl.textContent = "全部出ました！おつかれさまでした（75個）";
+      if(drawn.length >= max){
+        statusEl.textContent = "全部出ました！おつかれさまでした（" + max + "個）";
         drawBtn.disabled = true;
         drawBtn.textContent = "終了";
       }else{
         statusEl.textContent = drawn.length
-          ? "出た数字 " + drawn.length + "個 ／ 残り" + (MAX - drawn.length) + "個"
-          : "ボタンを押すと抽選が始まります（残り75個）";
+          ? "出た数字 " + drawn.length + "個 ／ 残り" + (max - drawn.length) + "個"
+          : "ボタンを押すと抽選が始まります（残り" + max + "個）";
         drawBtn.disabled = false;
         drawBtn.textContent = "抽選する";
       }
@@ -350,7 +395,7 @@
 
   // ---- 抽選 ----
   function draw(){
-    if(drawing || drawn.length >= MAX) return;
+    if(drawing || drawn.length >= max) return;
     ensureAudio();
     drawing = true;
     drawBtn.disabled = true;
@@ -358,7 +403,7 @@
     statusEl.textContent = "シャカシャカシャカ…";
 
     var remaining = [];
-    for(var n = 1; n <= MAX; n++){
+    for(var n = 1; n <= max; n++){
       if(drawn.indexOf(n) === -1) remaining.push(n);
     }
     var picked = remaining[Math.floor(Math.random() * remaining.length)];
@@ -383,13 +428,13 @@
       drawing = false;
       render();
       statusEl.textContent = letterOf(picked) + "の" + picked + "！（出た数字 " +
-        drawn.length + "個 ／ 残り" + (MAX - drawn.length) + "個）";
+        drawn.length + "個 ／ 残り" + (max - drawn.length) + "個）";
     }, 1400);
   }
 
   drawBtn.addEventListener("click", draw);
   document.addEventListener("keydown", function(e){
-    if(e.code === "Space" && !e.repeat){
+    if(e.code === "Space" && !e.repeat && document.activeElement !== maxInput){
       e.preventDefault();
       draw();
     }
@@ -416,6 +461,32 @@
     }
   });
 
+  maxApplyBtn.addEventListener("click", function(){
+    if(drawing) return;
+    var next = parseInt(maxInput.value, 10);
+    if(!Number.isInteger(next) || next < 5 || next > 999){
+      window.alert("上限は5〜999の数字で入れてね");
+      maxInput.value = max;
+      return;
+    }
+    if(next === max) return;
+    if(drawn.length && !window.confirm("上限を" + next + "に変えると、出た数字はリセットされます。いいですか？")){
+      maxInput.value = max;
+      return;
+    }
+    max = next;
+    drawn = [];
+    save();
+    buildGrid();
+    showReady();
+    render();
+  });
+  maxInput.addEventListener("keydown", function(e){
+    if(e.key === "Enter"){ e.preventDefault(); maxApplyBtn.click(); }
+    e.stopPropagation();
+  });
+
+  maxInput.value = max;
   buildGrid();
   if(drawn.length) showBall(drawn[drawn.length - 1]);
   render();
