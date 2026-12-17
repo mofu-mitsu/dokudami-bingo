@@ -5,6 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ビンゴ抽選</title>
 <meta name="description" content="シャカシャカ音付きのビンゴ抽選ページ。数字の上限を設定して、重複なく抽選します。">
+<link rel="canonical" href="https://mofu-mitsu.github.io/dokudami-bingo/">
+<meta property="og:title" content="ビンゴ抽選">
+<meta property="og:description" content="シャカシャカ音付きのビンゴ抽選ページ。数字の上限を設定して、重複なく抽選します。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mofu-mitsu.github.io/dokudami-bingo/">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-GNTX973GET"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-GNTX973GET');
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {"@type": "ListItem", "position": 1, "name": "ホーム", "item": "https://mofu-mitsu.github.io/"},
+    {"@type": "ListItem", "position": 2, "name": "ビンゴ抽選", "item": "https://mofu-mitsu.github.io/dokudami-bingo/"}
+  ]
+}
+</script>
 <style>
   :root{
     --bg:#fff6e5;
@@ -27,6 +50,10 @@
     padding:20px 16px 40px;
   }
   .wrap{max-width:880px;margin:0 auto}
+  .breadcrumb{font-size:14px;color:var(--muted);margin-bottom:10px}
+  .breadcrumb a{color:var(--red);font-weight:700;text-decoration:none}
+  .breadcrumb a:hover{text-decoration:underline}
+  .breadcrumb .sep{margin:0 8px;color:#c9b896;font-weight:900}
   header{
     display:flex;align-items:center;justify-content:space-between;
     gap:12px;flex-wrap:wrap;margin-bottom:8px;
@@ -155,6 +182,9 @@
 </head>
 <body>
 <div class="wrap">
+  <nav class="breadcrumb" aria-label="パンくずリスト">
+    <a href="https://mofu-mitsu.github.io/">ホーム</a><span class="sep" aria-hidden="true">›</span><span aria-current="page">ビンゴ抽選</span>
+  </nav>
   <header>
     <h1>ビンゴ抽選<span class="dot">●</span></h1>
     <div class="tools">
@@ -222,6 +252,7 @@
   var drawing = false;
   var soundOn = true;
   var audioCtx = null;
+  var masterGain = null;
 
   function letterOf(n){
     // 上限を5等分して B/I/N/G/O に対応させる（75なら通常の15刻み）
@@ -265,6 +296,17 @@
     if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
     return audioCtx;
   }
+  function master(ctx){
+    if(!masterGain){
+      masterGain = ctx.createGain();
+      masterGain.gain.value = 1.7;
+      var comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.ratio.value = 8;
+      masterGain.connect(comp).connect(ctx.destination);
+    }
+    return masterGain;
+  }
   function noiseBuffer(ctx){
     var len = ctx.sampleRate * 0.5;
     var buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -285,7 +327,7 @@
     gain.gain.setValueAtTime(0, when);
     gain.gain.linearRampToValueAtTime(strength, when + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.09);
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(master(ctx));
     src.start(when, Math.random() * 0.3, 0.12);
   }
   function playShaka(durationMs){
@@ -299,9 +341,9 @@
     while(t < total){
       // だんだん間隔が開いて、最後に止まる感じ
       var progress = t / total;
-      rattleOnce(ctx, buf, start + t, 0.16 + Math.random() * 0.14);
+      rattleOnce(ctx, buf, start + t, 0.30 + Math.random() * 0.22);
       if(Math.random() < 0.6){
-        rattleOnce(ctx, buf, start + t + 0.03 + Math.random() * 0.03, 0.08 + Math.random() * 0.08);
+        rattleOnce(ctx, buf, start + t + 0.03 + Math.random() * 0.03, 0.16 + Math.random() * 0.14);
       }
       t += 0.055 + progress * 0.11 + Math.random() * 0.03;
     }
@@ -313,7 +355,7 @@
     var start = ctx.currentTime;
     // コロッと出てくる音 + 小さなファンファーレ
     var buf = noiseBuffer(ctx);
-    rattleOnce(ctx, buf, start, 0.22);
+    rattleOnce(ctx, buf, start, 0.38);
     [659.25, 880].forEach(function(freq, idx){
       var osc = ctx.createOscillator();
       var gain = ctx.createGain();
@@ -321,9 +363,9 @@
       osc.frequency.value = freq;
       var at = start + 0.05 + idx * 0.13;
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(0.18, at + 0.02);
+      gain.gain.linearRampToValueAtTime(0.26, at + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, at + 0.42);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(master(ctx));
       osc.start(at);
       osc.stop(at + 0.45);
     });
